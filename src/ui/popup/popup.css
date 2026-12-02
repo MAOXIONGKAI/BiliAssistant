@@ -4,72 +4,136 @@
   padding: 0;
 }
 
+html {
+  font-size: 16px;
+}
+
 body {
-  width: 352px;
+  width: 22.75rem;
+  max-width: 760px;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 0.85rem;
   background: #f4f5f7;
   color: #18191c;
 }
 
 .popup {
-  padding: 14px;
+  padding: 0.875rem;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 0.75rem;
 }
 
 .header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 2px 2px 4px;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.125rem 0.125rem 0.25rem;
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 0.6rem;
 }
 
 .logo {
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
+  width: 2.125rem;
+  height: 2.125rem;
+  border-radius: 0.5625rem;
 }
 
 .title-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 0.375rem;
 }
 
 .title {
-  font-size: 15.5px;
+  font-size: 0.98rem;
   font-weight: 700;
   line-height: 1.2;
 }
 
 .version-pill {
-  font-size: 10px;
+  font-size: 0.625rem;
   font-weight: 700;
-  padding: 1px 6px;
+  padding: 0.08rem 0.375rem;
   border-radius: 999px;
   background: linear-gradient(135deg, #fb7299, #23ade5);
   color: #fff;
 }
 
 .subtitle {
-  font-size: 11.5px;
+  font-size: 0.73rem;
   color: #797f87;
-  margin-top: 2px;
+  margin-top: 0.125rem;
+}
+
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.zoom-group {
+  display: inline-flex;
+  align-items: stretch;
+  background: #ffffff;
+  border: 1px solid #e3e5e7;
+  border-radius: 0.5rem;
+  overflow: hidden;
+}
+
+.zoom-btn,
+.zoom-value {
+  background: transparent;
+  border: none;
+  color: #18191c;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+  padding: 0.3rem 0.42rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.zoom-btn {
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.zoom-value {
+  font-size: 0.7rem;
+  color: #61666d;
+  border-left: 1px solid #e3e5e7;
+  border-right: 1px solid #e3e5e7;
+  min-width: 2.5rem;
+  padding: 0.3rem 0.3rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.zoom-btn:hover:not(:disabled),
+.zoom-value:hover {
+  background: #fff3f7;
+  color: #fb7299;
+}
+
+.zoom-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
 .icon-btn {
   background: #ffffff;
   border: 1px solid #e3e5e7;
-  border-radius: 8px;
-  padding: 6px 10px;
-  font-size: 12px;
+  border-radius: 0.5rem;
+  padding: 0.32rem 0.6rem;
+  font-family: inherit;
+  font-size: 0.76rem;
   font-weight: 600;
   color: #18191c;
   cursor: pointer;
@@ -84,11 +148,11 @@ body {
 .module-card {
   background: #ffffff;
   border: 1px solid #e5e7eb;
-  border-radius: 12px;
-  padding: 12px;
+  border-radius: 0.75rem;
+  padding: 0.75rem;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 0.625rem;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.03);
 }
 
@@ -101,21 +165,21 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 0.5rem;
 }
 
 .card-title-wrap {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 0.56rem;
   min-width: 0;
 }
 
 .card-icon {
-  font-size: 18px;
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
+  font-size: 1.125rem;
+  width: 1.9rem;
+  height: 1.9rem;
+  border-radius: 0.5rem;
   background: #fff3f7;
   display: inline-flex;
   align-items: center;
@@ -124,41 +188,41 @@ body {
 }
 
 .card-title {
-  font-size: 13.5px;
+  font-size: 0.86rem;
   font-weight: 700;
   color: #18191c;
 }
 
 .card-sub {
-  font-size: 11.5px;
+  font-size: 0.73rem;
   color: #8a9099;
-  margin-top: 1px;
+  margin-top: 0.08rem;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 215px;
+  max-width: 13.8rem;
 }
 
 .card-body {
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 0.56rem;
 }
 
 .status-box {
   background: #f7f8fa;
-  border-radius: 8px;
-  padding: 9px 10px;
+  border-radius: 0.5rem;
+  padding: 0.56rem 0.65rem;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 0.375rem;
 }
 
 .status-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 12.5px;
+  font-size: 0.8rem;
 }
 
 .label {
@@ -170,11 +234,11 @@ body {
 }
 
 .badge {
-  padding: 2px 9px;
+  padding: 0.125rem 0.56rem;
   border-radius: 999px;
   background: #ffe9f0;
   color: #fb7299;
-  font-size: 11.5px;
+  font-size: 0.74rem;
   font-weight: 600;
 }
 
@@ -186,23 +250,24 @@ body {
 .field-group {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 0.25rem;
 }
 
 .field-label {
-  font-size: 11.5px;
+  font-size: 0.74rem;
   font-weight: 600;
   color: #61666d;
 }
 
 .select {
   width: 100%;
-  height: 32px;
-  padding: 0 9px;
-  border-radius: 7px;
+  min-height: 2.05rem;
+  padding: 0.3rem 0.56rem;
+  border-radius: 0.45rem;
   border: 1px solid #dcdfe6;
   background: #ffffff;
-  font-size: 12.5px;
+  font-family: inherit;
+  font-size: 0.8rem;
   color: #18191c;
   outline: none;
 }
@@ -213,15 +278,17 @@ body {
 
 .card-actions {
   display: flex;
-  gap: 8px;
+  gap: 0.5rem;
 }
 
 .btn {
   flex: 1;
-  height: 33px;
-  border-radius: 8px;
+  min-height: 2.1rem;
+  padding: 0.35rem 0.65rem;
+  border-radius: 0.5rem;
   border: none;
-  font-size: 12.5px;
+  font-family: inherit;
+  font-size: 0.8rem;
   font-weight: 600;
   cursor: pointer;
   transition: opacity 0.15s ease, background 0.15s ease;
@@ -229,7 +296,7 @@ body {
 
 .btn-compact {
   flex: 0 0 auto;
-  padding: 0 12px;
+  padding: 0.35rem 0.75rem;
 }
 
 .btn:hover {
@@ -253,8 +320,8 @@ body {
 .switch {
   position: relative;
   display: inline-block;
-  width: 40px;
-  height: 22px;
+  width: 2.5rem;
+  height: 1.375rem;
   flex-shrink: 0;
 }
 
@@ -270,16 +337,16 @@ body {
   cursor: pointer;
   background-color: #dcdfe6;
   transition: 0.2s;
-  border-radius: 22px;
+  border-radius: 1.375rem;
 }
 
 .slider::before {
   content: "";
   position: absolute;
-  height: 16px;
-  width: 16px;
-  left: 3px;
-  bottom: 3px;
+  height: 1rem;
+  width: 1rem;
+  left: 0.1875rem;
+  bottom: 0.1875rem;
   background-color: #ffffff;
   transition: 0.2s;
   border-radius: 50%;
@@ -290,13 +357,13 @@ body {
 }
 
 .switch input:checked + .slider::before {
-  transform: translateX(18px);
+  transform: translateX(1.125rem);
 }
 
 .extra-modules {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 0.625rem;
 }
 
 .extra-modules:empty {

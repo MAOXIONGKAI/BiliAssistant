@@ -8,7 +8,16 @@ import {
   importAllConfig,
   saveCoreSettings,
   setModuleEnabled,
+  subscribeStorageChanges,
 } from '../../../core/storage.js';
+import {
+  DEFAULT_UI_SCALE,
+  MAX_UI_SCALE,
+  MIN_UI_SCALE,
+  UI_SCALE_STEP,
+  applyUiScaleToDocument,
+  clampUiScale,
+} from '../../../core/uiScale.js';
 import { MODULE_METAS } from '../../../modules/registry.js';
 
 export const overviewPanel = {
@@ -107,8 +116,24 @@ export const overviewPanel = {
     const prefCard = document.createElement('section');
     prefCard.className = 'card';
     prefCard.innerHTML = `
-      <div class="card-section-title">全局交互行为</div>
+      <div class="card-section-title">全局界面与交互偏好</div>
       <div class="form-stack">
+        <div class="field">
+          <label for="opt-ui-scale">全局插件界面字号与缩放（${MIN_UI_SCALE}% - ${MAX_UI_SCALE}%）</label>
+          <div class="scale-slider-row">
+            <input
+              id="opt-ui-scale"
+              type="range"
+              min="${MIN_UI_SCALE}"
+              max="${MAX_UI_SCALE}"
+              step="${UI_SCALE_STEP}"
+            />
+            <span id="opt-ui-scale-text" class="scale-badge">100%</span>
+            <button type="button" id="opt-ui-scale-reset" class="btn btn-ghost">恢复 100%</button>
+          </div>
+          <span class="field-hint">调整后侧边栏、快捷弹窗与设置中心的所有按钮、标题、正文均会等比放大或缩小（也支持在任意插件界面按 Ctrl/⌘ + 加减号或滚轮快速缩放）。</span>
+        </div>
+
         <div class="field">
           <label for="opt-action-behavior">点击浏览器工具栏扩展图标时</label>
           <select id="opt-action-behavior">
@@ -120,6 +145,37 @@ export const overviewPanel = {
       </div>
     `;
     container.appendChild(prefCard);
+
+    const scaleRange = prefCard.querySelector('#opt-ui-scale');
+    const scaleText = prefCard.querySelector('#opt-ui-scale-text');
+    const scaleResetBtn = prefCard.querySelector('#opt-ui-scale-reset');
+
+    const initScale = clampUiScale(core.uiScale ?? DEFAULT_UI_SCALE);
+    scaleRange.value = String(initScale);
+    scaleText.textContent = `${initScale}%`;
+
+    scaleRange.addEventListener('input', async () => {
+      const next = clampUiScale(scaleRange.value);
+      scaleText.textContent = `${next}%`;
+      applyUiScaleToDocument(next);
+      core = await saveCoreSettings({ uiScale: next }, MODULE_METAS);
+    });
+
+    scaleResetBtn.addEventListener('click', async () => {
+      scaleRange.value = String(DEFAULT_UI_SCALE);
+      scaleText.textContent = `${DEFAULT_UI_SCALE}%`;
+      applyUiScaleToDocument(DEFAULT_UI_SCALE);
+      core = await saveCoreSettings({ uiScale: DEFAULT_UI_SCALE }, MODULE_METAS);
+      showToast('全局字号已恢复 100%');
+    });
+
+    subscribeStorageChanges(async ({ coreChanged }) => {
+      if (!coreChanged || !container.contains(scaleRange)) return;
+      const latest = await getCoreSettings(MODULE_METAS);
+      const val = clampUiScale(latest.uiScale ?? DEFAULT_UI_SCALE);
+      scaleRange.value = String(val);
+      scaleText.textContent = `${val}%`;
+    });
 
     const behaviorSelect = prefCard.querySelector('#opt-action-behavior');
     behaviorSelect.value = core.actionBehavior || 'popup';

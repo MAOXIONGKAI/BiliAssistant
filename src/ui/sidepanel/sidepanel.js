@@ -14,6 +14,7 @@ import {
   setModuleEnabled,
   subscribeStorageChanges,
 } from '../../core/storage.js';
+import { mountGlobalUiZoom } from '../../core/uiScale.js';
 import {
   DEFAULT_AI_SUMMARY_SETTINGS,
   MODEL_PRESETS,
@@ -36,6 +37,9 @@ let coreSettings = null;
 let timeFeedSettings = DEFAULT_TIME_FEED_SETTINGS;
 
 // Header & Tabs
+const btnZoomOut = document.getElementById('btn-zoom-out');
+const btnZoomReset = document.getElementById('btn-zoom-reset');
+const btnZoomIn = document.getElementById('btn-zoom-in');
 const btnToggleQuickCfg = document.getElementById('btn-toggle-quick-cfg');
 const btnOpenOptions = document.getElementById('btn-open-options');
 const tabBar = document.getElementById('tab-bar');
@@ -517,6 +521,12 @@ subscribeStorageChanges(async ({ coreChanged, changedModules }) => {
 
 async function init() {
   renderPresetButtons();
+  await mountGlobalUiZoom({
+    moduleMetas: MODULE_METAS,
+    zoomOutBtn: btnZoomOut,
+    zoomResetBtn: btnZoomReset,
+    zoomInBtn: btnZoomIn,
+  });
   const [core, rawTf] = await Promise.all([
     getCoreSettings(MODULE_METAS),
     getModuleSettings('timeFeed', DEFAULT_TIME_FEED_SETTINGS),

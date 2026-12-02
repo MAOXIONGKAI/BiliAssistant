@@ -1,3 +1,4 @@
+import { mountGlobalUiZoom } from '../../core/uiScale.js';
 import { MODULE_METAS } from '../../modules/registry.js';
 import { aiSummaryPanel } from './panels/aiSummaryPanel.js';
 import { overviewPanel } from './panels/overviewPanel.js';
@@ -46,6 +47,9 @@ for (const meta of MODULE_METAS) {
 const sidebarNav = document.getElementById('sidebar-nav');
 const panelMount = document.getElementById('panel-mount');
 const toastEl = document.getElementById('toast');
+const optZoomOut = document.getElementById('opt-zoom-out');
+const optZoomReset = document.getElementById('opt-zoom-reset');
+const optZoomIn = document.getElementById('opt-zoom-in');
 
 let toastTimer = null;
 let currentPanelId = null;
@@ -99,4 +103,9 @@ window.addEventListener('hashchange', () => {
   }
 });
 
-renderActivePanel(getTargetPanelIdFromHash());
+mountGlobalUiZoom({
+  moduleMetas: MODULE_METAS,
+  zoomOutBtn: optZoomOut,
+  zoomResetBtn: optZoomReset,
+  zoomInBtn: optZoomIn,
+}).then(() => renderActivePanel(getTargetPanelIdFromHash()));

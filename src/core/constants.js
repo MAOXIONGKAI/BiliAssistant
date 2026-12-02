@@ -21,6 +21,8 @@ export function getModuleCacheKey(moduleId) {
 export const DEFAULT_CORE_SETTINGS = {
   // 'popup' opens BiliAssistant Quick Control Popup; 'sidepanel' opens SidePanel directly on icon click
   actionBehavior: 'popup',
+  // Global extension UI font & layout scale percentage (80 ~ 160)
+  uiScale: 100,
   // Map of { [moduleId]: boolean }, defaults populated from each module's meta.defaultEnabled
   enabledModules: {},
 };

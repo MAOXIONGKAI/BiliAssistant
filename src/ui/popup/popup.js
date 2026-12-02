@@ -6,6 +6,7 @@ import {
   saveModuleSettings,
   setModuleEnabled,
 } from '../../core/storage.js';
+import { mountGlobalUiZoom } from '../../core/uiScale.js';
 import { isSupportedVideoUrl } from '../../modules/aiSummary/videoExtractor.js';
 import { MODULE_METAS } from '../../modules/registry.js';
 import {
@@ -20,6 +21,9 @@ import {
 const BUILTIN_POPUP_MODULE_IDS = new Set(['aiSummary', 'timeFeed']);
 
 const btnOpenOptions = document.getElementById('btn-open-options');
+const popupZoomOut = document.getElementById('popup-zoom-out');
+const popupZoomReset = document.getElementById('popup-zoom-reset');
+const popupZoomIn = document.getElementById('popup-zoom-in');
 const cardAiSummary = document.getElementById('card-aiSummary');
 const toggleAiSummary = document.getElementById('toggle-aiSummary');
 const aiTabHint = document.getElementById('ai-tab-hint');
@@ -243,6 +247,12 @@ btnTfRefresh.addEventListener('click', () => {
 });
 
 async function init() {
+  await mountGlobalUiZoom({
+    moduleMetas: MODULE_METAS,
+    zoomOutBtn: popupZoomOut,
+    zoomResetBtn: popupZoomReset,
+    zoomInBtn: popupZoomIn,
+  });
   const [tabs, core, tf] = await Promise.all([
     chrome.tabs.query({ active: true, currentWindow: true }),
     getCoreSettings(MODULE_METAS),
