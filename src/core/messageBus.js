@@ -19,8 +19,21 @@ export function createMessageRouter() {
     const handler = handlers.get(msg.type);
     if (!handler) return false;
 
-    Promise.resolve()
-      .then(() => handler(msg.payload ?? msg, sender))
+    // IMPORTANT: Invoke `handler` synchronously on the current call stack tick
+    // so Chrome APIs requiring transient user-gesture activation (such as
+    // `chrome.sidePanel.open`) execute before the `onMessage` gesture scope expires.
+    let rawResult;
+    try {
+      rawResult = handler(msg.payload ?? msg, sender);
+    } catch (syncErr) {
+      sendResponse({
+        ok: false,
+        error: syncErr instanceof Error ? syncErr.message : String(syncErr),
+      });
+      return false;
+    }
+
+    Promise.resolve(rawResult)
       .then((result) => {
         if (result && typeof result === 'object' && 'ok' in result) {
           sendResponse(result);

@@ -115,15 +115,27 @@ test('storage: manages core toggles, module settings, LRU cache, and config impo
   unsub();
 });
 
-test('messageBus: routes async handlers and catches thrown errors cleanly', async () => {
+test('messageBus: invokes handlers synchronously on current tick and catches async/sync errors', async () => {
   const router = createMessageRouter();
 
+  let invokedSynchronously = false;
+  router.register('demo:gesture', () => {
+    invokedSynchronously = true;
+    return Promise.resolve({ opened: true });
+  });
   router.register('demo:ping', async (payload) => ({ pong: payload.value * 2 }));
   router.register('demo:fail', async () => {
     throw new Error('模拟异常');
   });
 
   assert.throws(() => router.register('demo:ping', () => {}), /Duplicate message handler/);
+
+  // Verify synchronous invocation in the exact same call stack tick (required for chrome.sidePanel.open)
+  const gesturePromise = new Promise((resolve) => {
+    router.handleIncoming({ type: 'demo:gesture' }, {}, resolve);
+    assert.equal(invokedSynchronously, true);
+  });
+  assert.deepEqual(await gesturePromise, { ok: true, opened: true });
 
   const okRes = await new Promise((resolve) => {
     const handled = router.handleIncoming({ type: 'demo:ping', payload: { value: 21 } }, {}, resolve);

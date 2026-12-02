@@ -97,7 +97,7 @@ export function createAiSummaryContentModule() {
     fabStatusEl = shadow.getElementById('fab-text');
     const btn = shadow.getElementById('fab-btn');
     btn.addEventListener('click', () => {
-      notifyRuntime(MSG.CORE.OPEN_SIDE_PANEL, { tab: 'aiSummary' });
+      chrome.runtime.sendMessage({ type: MSG.CORE.OPEN_SIDE_PANEL }).catch(() => {});
     });
 
     document.body.appendChild(host);
@@ -212,7 +212,8 @@ export function createAiSummaryContentModule() {
       };
       chrome.runtime.onMessage.addListener(messageListener);
 
-      initialTimer = setTimeout(() => notifyVideoState(false), 800);
+      syncFabVisibility();
+      initialTimer = setTimeout(() => notifyVideoState(false), 600);
     },
 
     onUrlChange() {

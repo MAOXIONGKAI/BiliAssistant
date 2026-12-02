@@ -58,17 +58,18 @@ async function openOptionsPageWithSection(section = '') {
 const router = createMessageRouter();
 
 // Register Core Handlers
-router.register(MSG.CORE.OPEN_SIDE_PANEL, async (payload, sender) => {
+// Note: `chrome.sidePanel.open` MUST be called synchronously before any `await`
+// to preserve Chrome's transient user gesture from content script / popup clicks.
+router.register(MSG.CORE.OPEN_SIDE_PANEL, (payload, sender) => {
   const tabId = payload?.tabId || sender.tab?.id;
   if (tabId) {
-    await chrome.sidePanel.open({ tabId });
-    return { ok: true };
+    return chrome.sidePanel.open({ tabId }).then(() => ({ ok: true }));
   }
-  const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (activeTab?.id) {
-    await chrome.sidePanel.open({ tabId: activeTab.id });
+  const windowId = payload?.windowId || sender.tab?.windowId;
+  if (windowId) {
+    return chrome.sidePanel.open({ windowId }).then(() => ({ ok: true }));
   }
-  return { ok: true };
+  return { ok: false, error: '无法确定当前标签页，请点击浏览器工具栏插件图标打开侧边栏' };
 });
 
 router.register(MSG.CORE.OPEN_OPTIONS, async (payload) => {
