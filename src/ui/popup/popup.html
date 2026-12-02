@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BiliAssistant 快捷控制台</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="popup">
+    <header class="header">
+      <div class="brand">
+        <img src="../../../icons/icon48.png" alt="BiliAssistant" class="logo" />
+        <div>
+          <div class="title-row">
+            <h1 class="title">BiliAssistant</h1>
+            <span class="version-pill">v1.0</span>
+          </div>
+          <p class="subtitle">B站模块化效率与定制助手</p>
+        </div>
+      </div>
+      <button id="btn-open-options" class="icon-btn" type="button" title="打开统一设置中心">
+        ⚙️ 设置
+      </button>
+    </header>
+
+    <!-- AI Summary Module Card -->
+    <section class="module-card" id="card-aiSummary">
+      <div class="card-header">
+        <div class="card-title-wrap">
+          <span class="card-icon">✨</span>
+          <div>
+            <div class="card-title">视频 AI 自动总结</div>
+            <div class="card-sub" id="ai-tab-hint">检测当前标签页中...</div>
+          </div>
+        </div>
+        <label class="switch" title="启用/暂停 AI 视频总结模块">
+          <input type="checkbox" id="toggle-aiSummary" />
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div class="card-body" id="body-aiSummary">
+        <div class="card-actions">
+          <button id="btn-open-sidepanel" class="btn btn-primary" type="button">
+            ✨ 打开 AI 总结侧边栏
+          </button>
+          <button id="btn-ai-settings" class="btn btn-secondary btn-compact" type="button">
+            模型配置
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TimeFeed Module Card -->
+    <section class="module-card" id="card-timeFeed">
+      <div class="card-header">
+        <div class="card-title-wrap">
+          <span class="card-icon">🕒</span>
+          <div>
+            <div class="card-title">分时段自定义首页</div>
+            <div class="card-sub">按时间规则定制 B 站首页内容</div>
+          </div>
+        </div>
+        <label class="switch" title="启用/暂停分时段首页模块">
+          <input type="checkbox" id="toggle-timeFeed" />
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <div class="card-body" id="body-timeFeed">
+        <div class="status-box">
+          <div class="status-row">
+            <span class="label">当前时间</span>
+            <span class="value" id="tf-current-time">--:--</span>
+          </div>
+          <div class="status-row">
+            <span class="label">生效模式</span>
+            <span class="badge" id="tf-active-badge">加载中...</span>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="tf-override-select">模式覆盖</label>
+          <select id="tf-override-select" class="select"></select>
+        </div>
+
+        <div class="card-actions">
+          <button id="btn-tf-refresh" class="btn btn-primary" type="button">
+            🔄 换一批 / 打开首页
+          </button>
+          <button id="btn-tf-rules" class="btn btn-secondary btn-compact" type="button">
+            规则管理
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Dynamic container for any future modules added to MODULE_METAS -->
+    <div id="extra-modules-container" class="extra-modules"></div>
+  </div>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+{
+  "name": "bili-assistant",
+  "version": "1.0.0",
+  "private": true,
+  "description": "BiliAssistant - 模块化 Bilibili 浏览器效率与定制助手 (Manifest V3)",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  }
+}

@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BiliAssistant 设置中心</title>
+  <link rel="stylesheet" href="options.css" />
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <img src="../../../icons/icon48.png" alt="BiliAssistant" class="brand-logo" />
+        <div>
+          <div class="brand-title">BiliAssistant</div>
+          <div class="brand-sub">模块化设置中心 v1.0</div>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav" id="sidebar-nav"></nav>
+
+      <div class="sidebar-footer">
+        所有配置实时生效，无需重启浏览器。
+      </div>
+    </aside>
+
+    <main class="content-area">
+      <div id="panel-mount" class="panel-container"></div>
+    </main>
+  </div>
+
+  <div id="toast" class="toast" hidden>已保存</div>
+  <script type="module" src="options.js"></script>
+</body>
+</html>

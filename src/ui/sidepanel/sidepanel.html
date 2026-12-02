@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BiliAssistant 侧边工作台</title>
+  <link rel="stylesheet" href="sidepanel.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="brand">
+        <img src="../../../icons/icon48.png" alt="BiliAssistant" class="brand-icon" />
+        <span class="brand-name">BiliAssistant</span>
+        <span class="brand-badge">工作台</span>
+      </div>
+      <div class="header-actions">
+        <button id="btn-toggle-quick-cfg" class="icon-btn" title="快捷模型配置">
+          ⚡ 模型
+        </button>
+        <button id="btn-open-options" class="icon-btn" title="打开统一设置中心">
+          ⚙️ 设置
+        </button>
+      </div>
+    </header>
+
+    <!-- Module Tab Switcher -->
+    <nav class="tab-bar" id="tab-bar">
+      <button type="button" class="tab-btn active" data-tab="aiSummary">✨ AI 视频总结</button>
+      <button type="button" class="tab-btn" data-tab="timeFeed">🕒 时段首页</button>
+    </nav>
+
+    <!-- Quick AI Model Settings Drawer -->
+    <section id="quick-cfg-view" class="panel hidden">
+      <div class="panel-header">
+        <h2>AI 模型快捷设置</h2>
+        <button id="btn-close-quick-cfg" class="text-btn" type="button">返回</button>
+      </div>
+
+      <div class="form-group">
+        <label for="cfg-provider">AI 接口类型</label>
+        <select id="cfg-provider">
+          <option value="openai">OpenAI 兼容接口（DeepSeek / 通义 / Ollama / OpenAI）</option>
+          <option value="gemini">Google Gemini API</option>
+        </select>
+      </div>
+
+      <div id="openai-fields">
+        <div class="form-group">
+          <label>快捷预设</label>
+          <div class="preset-row" id="preset-row"></div>
+        </div>
+
+        <div class="form-group">
+          <label for="cfg-baseurl">Base URL</label>
+          <input id="cfg-baseurl" type="text" placeholder="https://api.deepseek.com/v1" />
+        </div>
+
+        <div class="form-group">
+          <label for="cfg-model">模型名称 (Model)</label>
+          <input id="cfg-model" type="text" placeholder="deepseek-chat" />
+        </div>
+      </div>
+
+      <div id="gemini-fields" class="hidden">
+        <div class="form-group">
+          <label for="cfg-gemini-model">Gemini 模型</label>
+          <input id="cfg-gemini-model" type="text" placeholder="gemini-2.5-flash" />
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="cfg-apikey">API Key</label>
+        <div class="input-row">
+          <input id="cfg-apikey" type="password" placeholder="sk-... 或 Gemini Key（本地 Ollama 可留空）" />
+          <button type="button" id="btn-toggle-key" class="text-btn">显示</button>
+        </div>
+      </div>
+
+      <div class="form-group checkbox-group">
+        <label class="checkbox-label">
+          <input id="cfg-auto" type="checkbox" checked />
+          <span>播放 B 站视频时自动识别并开始 AI 总结</span>
+        </label>
+      </div>
+
+      <div class="form-group">
+        <label for="cfg-lang">输出语言</label>
+        <input id="cfg-lang" type="text" placeholder="简体中文" />
+      </div>
+
+      <div class="form-group">
+        <label for="cfg-prompt">自定义补充指令（可选）</label>
+        <textarea id="cfg-prompt" rows="3" placeholder="例如：重点提取代码片段、工具名称或学习笔记格式"></textarea>
+      </div>
+
+      <div class="settings-actions">
+        <button id="btn-save-cfg" class="primary-btn" type="button">保存设置</button>
+        <span id="cfg-saved-tip" class="saved-tip hidden">已保存 ✓</span>
+      </div>
+    </section>
+
+    <!-- Tab 1: AI Summary Workspace -->
+    <main id="tab-aiSummary" class="main">
+      <div id="ai-disabled-banner" class="status-banner hidden">
+        AI 视频总结模块当前已暂停。
+        <button id="btn-enable-ai" class="inline-btn" type="button">立即启用</button>
+      </div>
+
+      <div id="empty-state" class="empty-state">
+        <div class="empty-icon">📺</div>
+        <h3>等待识别 Bilibili 视频</h3>
+        <p id="empty-desc">请在当前标签页打开并播放任意 B 站视频（支持普通视频、分 P、番剧与稍后再看）。</p>
+        <button id="btn-retry-detect" class="secondary-btn" type="button">重新检测当前标签页</button>
+      </div>
+
+      <div id="video-workspace" class="hidden">
+        <div class="video-card">
+          <img id="video-cover" class="video-cover" src="" alt="" />
+          <div class="video-meta">
+            <div id="video-title" class="video-title"></div>
+            <div id="video-author" class="video-sub"></div>
+            <div class="video-badges">
+              <span id="badge-subtitle" class="badge">检测中</span>
+              <span id="badge-duration" class="badge badge-muted"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <button id="btn-summarize" class="primary-btn" type="button">✨ 开始总结</button>
+          <button id="btn-copy" class="secondary-btn" type="button" disabled>📋 复制 Markdown</button>
+        </div>
+
+        <div id="status-banner" class="status-banner hidden"></div>
+
+        <div id="summary-container" class="summary-container markdown-body">
+          <p class="placeholder-text">点击「开始总结」或直接播放视频即可自动生成 AI 总结。</p>
+        </div>
+
+        <div id="qa-section" class="qa-section hidden">
+          <div class="qa-title">💬 针对视频继续提问</div>
+          <div id="qa-list" class="qa-list"></div>
+          <form id="qa-form" class="qa-form">
+            <input
+              id="qa-input"
+              type="text"
+              placeholder="例如：UP主在几分几秒提到了核心结论？"
+              autocomplete="off"
+            />
+            <button type="submit" id="qa-submit" class="primary-btn small">发送</button>
+          </form>
+        </div>
+      </div>
+    </main>
+
+    <!-- Tab 2: TimeFeed Quick Control in SidePanel -->
+    <section id="tab-timeFeed" class="main hidden">
+      <div class="tf-side-card">
+        <div class="tf-side-header">
+          <div>
+            <h3>🕒 分时段自定义首页</h3>
+            <p class="muted-text">根据当前时间与规则自动定制 B 站首页推荐</p>
+          </div>
+          <label class="checkbox-label">
+            <input id="sp-tf-enabled" type="checkbox" />
+            <span>启用</span>
+          </label>
+        </div>
+
+        <div class="tf-side-status">
+          <div class="tf-row">
+            <span>当前时间</span>
+            <strong id="sp-tf-time">--:--</strong>
+          </div>
+          <div class="tf-row">
+            <span>当前生效模式</span>
+            <span id="sp-tf-badge" class="badge">加载中...</span>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="sp-tf-override">模式覆盖</label>
+          <select id="sp-tf-override"></select>
+        </div>
+
+        <div class="toolbar">
+          <button id="sp-tf-refresh" class="primary-btn" type="button">🔄 换一批 / 打开首页</button>
+          <button id="sp-tf-manage" class="secondary-btn" type="button">📋 管理时段规则</button>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script type="module" src="sidepanel.js"></script>
+</body>
+</html>
