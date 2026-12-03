@@ -10,10 +10,12 @@
 
 import { aiSummaryMeta } from './aiSummary/meta.js';
 import { timeFeedMeta } from './timeFeed/meta.js';
+import { watchLaterReminderMeta } from './watchLaterReminder/meta.js';
 
 export const MODULE_METAS = [
   aiSummaryMeta,
   timeFeedMeta,
+  watchLaterReminderMeta,
 ];
 
 export function getModuleMeta(moduleId) {

@@ -3,6 +3,7 @@ import { MODULE_METAS } from '../../modules/registry.js';
 import { aiSummaryPanel } from './panels/aiSummaryPanel.js';
 import { overviewPanel } from './panels/overviewPanel.js';
 import { timeFeedPanel } from './panels/timeFeedPanel.js';
+import { watchLaterPanel } from './panels/watchLaterPanel.js';
 
 /**
  * Panel Registry for the Unified Options Center.
@@ -13,6 +14,7 @@ const CUSTOM_PANELS = [
   overviewPanel,
   aiSummaryPanel,
   timeFeedPanel,
+  watchLaterPanel,
 ];
 
 const PANEL_MAP = new Map(CUSTOM_PANELS.map((p) => [p.id, p]));

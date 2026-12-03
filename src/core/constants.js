@@ -52,4 +52,11 @@ export const MSG = {
     REFRESH_VIDEO_DATA: 'aiSummary:refreshVideoData',
     FAB_STATUS: 'aiSummary:fabStatus',
   },
+  WATCH_LATER: {
+    CLAIM_VISIT_PROMPT: 'watchLater:claimVisitPrompt',
+    GET_SNOOZE_MAP: 'watchLater:getSnoozeMap',
+    SNOOZE_VIDEO: 'watchLater:snoozeVideo',
+    CLEAR_SNOOZES: 'watchLater:clearSnoozes',
+    TRIGGER_NOW: 'watchLater:triggerNow',
+  },
 };

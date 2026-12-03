@@ -1,5 +1,5 @@
 import { MSG } from '../../core/constants.js';
-import { notifyRuntime, notifyTab } from '../../core/messageBus.js';
+import { notifyRuntime, notifyTab, sendRuntimeMessage } from '../../core/messageBus.js';
 import {
   getCoreSettings,
   getModuleSettings,
@@ -131,6 +131,42 @@ function renderExtraModules() {
     header.appendChild(wrap);
     header.appendChild(switchLabel);
     card.appendChild(header);
+
+    if (meta.id === 'watchLaterReminder' || meta.capabilities?.optionsSection !== false) {
+      const body = document.createElement('div');
+      body.className = 'card-body';
+      const actions = document.createElement('div');
+      actions.className = 'card-actions';
+
+      if (meta.id === 'watchLaterReminder') {
+        const scanBtn = document.createElement('button');
+        scanBtn.type = 'button';
+        scanBtn.className = 'btn btn-primary';
+        scanBtn.textContent = '🔍 立即扫描稍后再看';
+        scanBtn.addEventListener('click', async () => {
+          await sendRuntimeMessage(MSG.WATCH_LATER.TRIGGER_NOW);
+          window.close();
+        });
+        actions.appendChild(scanBtn);
+      }
+
+      if (meta.capabilities?.optionsSection !== false) {
+        const cfgBtn = document.createElement('button');
+        cfgBtn.type = 'button';
+        cfgBtn.className =
+          meta.id === 'watchLaterReminder' ? 'btn btn-secondary btn-compact' : 'btn btn-secondary';
+        cfgBtn.textContent = '提醒设置';
+        cfgBtn.addEventListener('click', () => {
+          notifyRuntime(MSG.CORE.OPEN_OPTIONS, { section: meta.id });
+          window.close();
+        });
+        actions.appendChild(cfgBtn);
+      }
+
+      body.appendChild(actions);
+      card.appendChild(body);
+    }
+
     extraModulesContainer.appendChild(card);
   }
 }
