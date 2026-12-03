@@ -12,6 +12,7 @@ import { MODULE_METAS } from '../../modules/registry.js';
 import {
   DEFAULT_TIME_FEED_SETTINGS,
   FALLBACK_RULE_ID,
+  formatRuleTimeRanges,
   getRuleDisplayLabel,
   hasRuleContentSource,
   matchActiveRule,
@@ -74,7 +75,7 @@ function populateTimeFeedSelect() {
   for (const rule of timeFeedSettings.rules || []) {
     const opt = document.createElement('option');
     opt.value = rule.id;
-    opt.textContent = `强制：${getRuleDisplayLabel(rule)} (${rule.startTime}-${rule.endTime})`;
+    opt.textContent = `强制：${getRuleDisplayLabel(rule)} (${formatRuleTimeRanges(rule)})`;
     tfOverrideSelect.appendChild(opt);
   }
 

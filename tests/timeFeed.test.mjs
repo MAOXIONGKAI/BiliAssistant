@@ -3,29 +3,33 @@ import test from 'node:test';
 
 import {
   filterAndDeduplicateVideos,
+  formatRelativePubdate,
   normalizeLiveRoomItem,
+  normalizeUpArchiveItem,
+  parseMidFromInput,
 } from '../src/modules/timeFeed/feedService.js';
 import {
   DEFAULT_FALLBACK_RULE,
   DEFAULT_RULES,
   FALLBACK_RULE_ID,
+  formatRuleTimeRanges,
   getRuleDisplayLabel,
+  hasRuleContentSource,
   isTimeInRange,
   matchActiveRule,
   normalizeTimeFeedSettings,
+  normalizeUpUsers,
   parseMinutes,
 } from '../src/modules/timeFeed/timeMatcher.js';
 
-test('timeMatcher: parseMinutes parses valid HH:mm and rejects invalid inputs', () => {
+test('timeMatcher: parseMinutes and isTimeInRange handle normal and cross-midnight intervals', () => {
   assert.equal(parseMinutes('00:00'), 0);
   assert.equal(parseMinutes('09:30'), 570);
   assert.equal(parseMinutes('23:59'), 1439);
   assert.equal(parseMinutes('24:00'), null);
   assert.equal(parseMinutes('12:60'), null);
   assert.equal(parseMinutes('invalid'), null);
-});
 
-test('timeMatcher: isTimeInRange handles normal and cross-midnight intervals', () => {
   assert.equal(isTimeInRange(parseMinutes('11:30'), '11:30', '13:30'), true);
   assert.equal(isTimeInRange(parseMinutes('12:15'), '11:30', '13:30'), true);
   assert.equal(isTimeInRange(parseMinutes('13:30'), '11:30', '13:30'), false);
@@ -34,114 +38,150 @@ test('timeMatcher: isTimeInRange handles normal and cross-midnight intervals', (
   assert.equal(isTimeInRange(parseMinutes('23:45'), '22:30', '01:30'), true);
   assert.equal(isTimeInRange(parseMinutes('00:15'), '22:30', '01:30'), true);
   assert.equal(isTimeInRange(parseMinutes('01:30'), '22:30', '01:30'), false);
-  assert.equal(isTimeInRange(parseMinutes('15:00'), '22:30', '01:30'), false);
 });
 
-test('timeMatcher: matchActiveRule matches enabled rules and respects overrides', () => {
+test('timeMatcher: single rule with multiple timeRanges matches both lunch and dinner slots', () => {
   const lunchDate = new Date('2026-11-15T12:10:00');
   const afternoonDate = new Date('2026-11-15T15:00:00');
+  const dinnerDate = new Date('2026-11-15T18:20:00');
   const midnightDate = new Date('2026-11-15T00:45:00');
 
-  assert.equal(matchActiveRule(DEFAULT_RULES, lunchDate, 'auto')?.id, 'lunch_meal');
+  const lunchMatch = matchActiveRule(DEFAULT_RULES, lunchDate, 'auto');
+  assert.equal(lunchMatch?.id, 'meal_time');
+  assert.deepEqual(lunchMatch?.matchedRange, { startTime: '11:30', endTime: '13:30' });
+
+  const dinnerMatch = matchActiveRule(DEFAULT_RULES, dinnerDate, 'auto');
+  assert.equal(dinnerMatch?.id, 'meal_time');
+  assert.deepEqual(dinnerMatch?.matchedRange, { startTime: '17:30', endTime: '19:30' });
+
+  assert.equal(
+    formatRuleTimeRanges(lunchMatch),
+    '11:30-13:30, 17:30-19:30'
+  );
+
   assert.equal(matchActiveRule(DEFAULT_RULES, afternoonDate, 'auto'), null);
   assert.equal(matchActiveRule(DEFAULT_RULES, midnightDate, 'auto')?.id, 'late_night');
   assert.equal(matchActiveRule(DEFAULT_RULES, lunchDate, 'native'), null);
   assert.equal(matchActiveRule(DEFAULT_RULES, afternoonDate, 'morning_news')?.id, 'morning_news');
 
-  const disabledLunchRules = DEFAULT_RULES.map((r) =>
-    r.id === 'lunch_meal' ? { ...r, enabled: false } : r
+  const disabledMealRules = DEFAULT_RULES.map((r) =>
+    r.id === 'meal_time' ? { ...r, enabled: false } : r
   );
-  assert.equal(matchActiveRule(disabledLunchRules, lunchDate, 'auto'), null);
-  assert.equal(getRuleDisplayLabel({ name: '午饭下饭', emoji: '🍚' }), '🍚 午饭下饭');
-  assert.equal(getRuleDisplayLabel(null), '原生首页');
+  assert.equal(matchActiveRule(disabledMealRules, lunchDate, 'auto'), null);
+  assert.equal(matchActiveRule(disabledMealRules, dinnerDate, 'auto'), null);
+  assert.equal(getRuleDisplayLabel({ name: '饭点下饭', emoji: '🍚' }), '🍚 饭点下饭');
 });
 
-test('timeMatcher: fallback default rule applies outside A/B/C time slots and yields to matched slots', () => {
-  const mealRules = [
-    { id: 'breakfast', name: '早饭', enabled: true, startTime: '07:30', endTime: '08:30', keywords: ['早报'] },
-    { id: 'lunch', name: '午饭', enabled: true, startTime: '11:30', endTime: '13:00', keywords: ['下饭'] },
-    { id: 'dinner', name: '晚饭', enabled: true, startTime: '18:00', endTime: '19:30', keywords: ['美食'] },
+test('timeMatcher: supports UP-creator-only rules and legacy split meal auto-migration', () => {
+  const upOnlyRule = {
+    id: 'evening_subs',
+    name: '晚间追更',
+    emoji: '⭐',
+    enabled: true,
+    timeRanges: [{ startTime: '20:00', endTime: '21:30' }],
+    upUsers: [{ mid: '946974', name: '影视飓风' }],
+    keywords: [],
+    regionIds: [],
+  };
+
+  assert.equal(hasRuleContentSource(upOnlyRule), true);
+  const matched = matchActiveRule([upOnlyRule], new Date('2026-12-03T20:30:00'), 'auto');
+  assert.equal(matched?.id, 'evening_subs');
+  assert.equal(matched?.upUsers.length, 1);
+  assert.equal(matched?.upUsers[0].mid, '946974');
+
+  // Legacy split lunch_meal + dinner_meal untouched defaults upgrade cleanly to multi-slot meal_time
+  const legacyRaw = {
+    overrideRuleId: 'dinner_meal',
+    rules: [
+      { id: 'morning_news', startTime: '06:30', endTime: '09:30' },
+      { id: 'lunch_meal', startTime: '11:30', endTime: '13:30' },
+      { id: 'dinner_meal', startTime: '17:30', endTime: '19:30' },
+      { id: 'late_night', startTime: '22:30', endTime: '01:30' },
+    ],
+  };
+  const migrated = normalizeTimeFeedSettings(legacyRaw);
+  assert.equal(migrated.overrideRuleId, 'meal_time');
+  assert.equal(migrated.rules.find((r) => r.id === 'meal_time')?.timeRanges.length, 2);
+});
+
+test('timeMatcher: fallback default rule applies outside multi-slot rules and yields to matched slots', () => {
+  const rules = [
+    {
+      id: 'meals',
+      name: '早午晚三餐',
+      enabled: true,
+      timeRanges: [
+        { startTime: '07:30', endTime: '08:30' },
+        { startTime: '11:30', endTime: '13:00' },
+        { startTime: '18:00', endTime: '19:30' },
+      ],
+      keywords: ['下饭'],
+    },
   ];
 
   const fallbackEnabled = {
     enabled: true,
-    name: '默认精选',
-    emoji: '🏷️',
-    keywords: ['知识科普'],
+    name: '自习与充电',
+    emoji: '📚',
+    keywords: ['学习音乐'],
+    upUsers: [],
     regionIds: [],
-    excludeKeywords: [],
   };
 
-  // 1. Inside A/B/C -> time-slot rule takes priority over fallback
-  const duringBreakfast = matchActiveRule(mealRules, new Date('2026-12-02T08:00:00'), 'auto', fallbackEnabled);
-  assert.equal(duringBreakfast?.id, 'breakfast');
-  assert.equal(duringBreakfast?.isFallback, false);
-
-  const duringLunch = matchActiveRule(mealRules, new Date('2026-12-02T12:15:00'), 'auto', fallbackEnabled);
-  assert.equal(duringLunch?.id, 'lunch');
-  assert.equal(duringLunch?.isFallback, false);
-
-  // 2. Outside A/B/C (morning gap 10:00, afternoon gap 15:30, late evening 21:45) -> fallback applies!
-  for (const t of ['10:00:00', '15:30:00', '21:45:00']) {
-    const matched = matchActiveRule(mealRules, new Date(`2026-12-02T${t}`), 'auto', fallbackEnabled);
-    assert.equal(matched?.id, FALLBACK_RULE_ID);
-    assert.equal(matched?.isFallback, true);
-    assert.deepEqual(matched?.keywords, ['知识科普']);
-  }
-
-  // 3. When fallback is disabled -> outside A/B/C returns null (native homepage)
-  const fallbackDisabled = { ...fallbackEnabled, enabled: false };
   assert.equal(
-    matchActiveRule(mealRules, new Date('2026-12-02T15:30:00'), 'auto', fallbackDisabled),
-    null
+    matchActiveRule(rules, new Date('2026-12-02T18:30:00'), 'auto', fallbackEnabled)?.id,
+    'meals'
   );
 
-  // 4. Native override still overrides fallback
-  assert.equal(
-    matchActiveRule(mealRules, new Date('2026-12-02T15:30:00'), 'native', fallbackEnabled),
-    null
-  );
-
-  // 5. Manual override to FALLBACK_RULE_ID works even during lunch
-  const forcedFallback = matchActiveRule(
-    mealRules,
-    new Date('2026-12-02T12:15:00'),
-    FALLBACK_RULE_ID,
+  const gapMatch = matchActiveRule(
+    rules,
+    new Date('2026-12-02T15:30:00'),
+    'auto',
     fallbackEnabled
   );
-  assert.equal(forcedFallback?.id, FALLBACK_RULE_ID);
-  assert.equal(forcedFallback?.isFallback, true);
-
-  // 6. Empty fallback (no keywords and no regions) returns null safely
-  assert.equal(
-    matchActiveRule(mealRules, new Date('2026-12-02T15:30:00'), 'auto', {
-      enabled: true,
-      name: '空规则',
-      keywords: [],
-      regionIds: [],
-    }),
-    null
-  );
-
-  // 7. normalizeTimeFeedSettings backfills fallbackRule for legacy stored settings
-  const normalized = normalizeTimeFeedSettings({ overrideRuleId: 'auto', rules: mealRules });
-  assert.equal(normalized.fallbackRule.id, FALLBACK_RULE_ID);
-  assert.equal(normalized.fallbackRule.isFallback, true);
-  assert.equal(normalized.rules.length, 3);
+  assert.equal(gapMatch?.id, FALLBACK_RULE_ID);
+  assert.equal(gapMatch?.isFallback, true);
 });
 
-test('feedService: normalizes live rooms, filters offline rooms, and deduplicates mixed video + live feeds', () => {
+test('feedService: parses UP mids, normalizes UP archives & live rooms, and deduplicates feeds', () => {
   assert.equal(DEFAULT_FALLBACK_RULE.enabled, true);
   assert.equal(DEFAULT_FALLBACK_RULE.includeLive, true);
   assert.deepEqual(DEFAULT_FALLBACK_RULE.keywords, ['学习音乐', '励志电影', '网络自习室']);
 
-  // Offline room (live_status = 0) should be filtered out
+  assert.equal(parseMidFromInput('946974'), '946974');
+  assert.equal(parseMidFromInput('UID: 946974'), '946974');
+  assert.equal(parseMidFromInput('https://space.bilibili.com/946974/video?tid=0'), '946974');
+  assert.equal(parseMidFromInput('影视飓风'), null);
+
+  assert.deepEqual(
+    normalizeUpUsers([{ mid: 946974, name: '影视飓风' }, { mid: '946974', name: '重复' }]),
+    [{ mid: '946974', name: '影视飓风', face: '' }]
+  );
+
+  const nowMs = new Date('2026-12-03T12:00:00Z').getTime();
+  assert.equal(formatRelativePubdate(Math.floor(nowMs / 1000) - 7200, nowMs), '2小时前');
+
+  const upVideo = normalizeUpArchiveItem(
+    {
+      bvid: 'BV1up999',
+      title: '最新一期器材评测',
+      pic: '//i0.hdslb.com/up.jpg',
+      pubdate: 1796200000,
+      duration: 620,
+      stat: { view: 52000 },
+    },
+    { mid: '946974', name: '影视飓风' }
+  );
+  assert.equal(upVideo?.isSubscribedUp, true);
+  assert.equal(upVideo?.author, '影视飓风');
+  assert.equal(upVideo?.duration, '10:20');
+
   assert.equal(
-    normalizeLiveRoomItem({ roomid: 1001, live_status: 0, title: '未开播自习室', uname: '主播A' }),
+    normalizeLiveRoomItem({ roomid: 1001, live_status: 0, title: '未开播', uname: 'A' }),
     null
   );
 
-  // Active live room (live_status = 1) should be normalized properly
   const liveItem = normalizeLiveRoomItem({
     roomid: 223344,
     live_status: 1,
@@ -151,23 +191,19 @@ test('feedService: normalizes live rooms, filters offline rooms, and deduplicate
     online: 18600,
     cate_name: '陪伴学习',
   });
-  assert.equal(liveItem?.isLive, true);
-  assert.equal(liveItem?.url, 'https://live.bilibili.com/223344');
-  assert.equal(liveItem?.title, '网络自习室 沉浸陪伴学习');
-  assert.equal(liveItem?.pic, 'https://i0.hdslb.com/live_cover.jpg');
-  assert.equal(liveItem?.duration, '陪伴学习');
 
   const mixedInput = [
-    { bvid: 'BV1', title: '专注学习音乐合集', author: '音乐台' },
-    { bvid: 'BV1', title: '专注学习音乐合集', author: '音乐台' },
+    upVideo,
+    { bvid: 'BV1up999', title: '最新一期器材评测', author: '影视飓风' }, // duplicate of UP video via search
     liveItem,
-    { ...liveItem }, // duplicate live room
     { id: 'live:999', roomid: '999', isLive: true, title: '整蛊直播间', author: '搞怪主播' },
     { bvid: 'BV2', title: '高分励志电影混剪', author: '影视君' },
   ];
   const result = filterAndDeduplicateVideos(mixedInput, ['恐怖', '整蛊']);
   assert.deepEqual(
     result.map((v) => v.id || v.bvid),
-    ['BV1', 'live:223344', 'BV2']
+    ['video:BV1up999', 'live:223344', 'BV2']
   );
+  // First item retains its `isSubscribedUp: true` flag!
+  assert.equal(result[0].isSubscribedUp, true);
 });

@@ -2,8 +2,10 @@ import { formatPlayCount } from '../../core/biliApi.js';
 import { MSG } from '../../core/constants.js';
 import { notifyRuntime, sendRuntimeMessage } from '../../core/messageBus.js';
 import { getModuleSettings } from '../../core/storage.js';
+import { formatRelativePubdate } from './feedService.js';
 import {
   DEFAULT_TIME_FEED_SETTINGS,
+  formatRuleTimeRanges,
   getRuleDisplayLabel,
   matchActiveRule,
   normalizeTimeFeedSettings,
@@ -90,7 +92,7 @@ export function createTimeFeedContentModule() {
   }
 
   function renderBanner(root, activeRule, options = {}) {
-    const { isNative = false, loading = false, count = 0, liveCount = 0 } = options;
+    const { isNative = false, loading = false, count = 0, liveCount = 0, upCount = 0 } = options;
     const banner = document.createElement('div');
     banner.className = isNative ? 'ba-tf-banner ba-tf-banner--native' : 'ba-tf-banner';
 
@@ -98,13 +100,24 @@ export function createTimeFeedContentModule() {
     left.className = 'ba-tf-banner-left';
 
     const isFallback = Boolean(activeRule?.isFallback);
-    const fallbackTagsText =
-      (activeRule?.keywords || []).slice(0, 3).join(' / ') || activeRule?.name || '默认标签';
-    const videoOnlyCount = Math.max(0, count - liveCount);
-    const countSummary =
-      liveCount > 0
-        ? `已呈现 ${videoOnlyCount} 条视频 + ${liveCount} 个直播间`
-        : `已呈现 ${count} 条匹配视频`;
+    const fallbackSummaryParts = [
+      ...(activeRule?.upUsers || []).slice(0, 2).map((u) => `@${u.name}`),
+      ...(activeRule?.keywords || []).slice(0, 3),
+    ];
+    const fallbackTagsText = fallbackSummaryParts.join(' / ') || activeRule?.name || '默认标签';
+
+    const rangeLabel = activeRule?.matchedRange
+      ? `${activeRule.matchedRange.startTime} - ${activeRule.matchedRange.endTime}`
+      : formatRuleTimeRanges(activeRule, ' / ');
+
+    const countParts = [];
+    if (upCount > 0) countParts.push(`${upCount} 条关注UP最新`);
+    const otherVideoCount = Math.max(0, count - liveCount - upCount);
+    if (otherVideoCount > 0 || (upCount === 0 && liveCount === 0)) {
+      countParts.push(`${otherVideoCount} 条主题视频`);
+    }
+    if (liveCount > 0) countParts.push(`${liveCount} 个直播间`);
+    const countSummary = `已呈现 ${countParts.join(' + ')}`;
 
     const badge = document.createElement('span');
     badge.className = 'ba-tf-badge';
@@ -125,12 +138,12 @@ export function createTimeFeedContentModule() {
         : '当前时间未命中任何启用的时段规则';
     } else if (loading) {
       meta.textContent = isFallback
-        ? `未命中特定时段 · 正在推送默认标签「${fallbackTagsText}」视频${activeRule?.includeLive ? '与直播' : ''}...`
-        : `时段 ${activeRule.startTime} - ${activeRule.endTime} · 正在为你加载内容...`;
+        ? `未命中特定时段 · 正在推送「${fallbackTagsText}」内容...`
+        : `时段 ${rangeLabel} · 正在为你加载最新视频...`;
     } else {
       meta.textContent = isFallback
         ? `默认兜底时段（${fallbackTagsText}）· ${countSummary}`
-        : `时段 ${activeRule.startTime} - ${activeRule.endTime} · ${countSummary}`;
+        : `时段 ${rangeLabel} · ${countSummary}`;
     }
     left.appendChild(meta);
 
@@ -213,6 +226,11 @@ export function createTimeFeedContentModule() {
             : 'ba-tf-live-pill';
         livePill.textContent = video.liveStatus === 2 ? '轮播中' : '直播中';
         coverWrap.appendChild(livePill);
+      } else if (video.isSubscribedUp) {
+        const upPill = document.createElement('span');
+        upPill.className = 'ba-tf-up-pill';
+        upPill.textContent = '✨ 关注UP最新';
+        coverWrap.appendChild(upPill);
       }
 
       if (video.duration) {
@@ -232,7 +250,9 @@ export function createTimeFeedContentModule() {
 
       const author = document.createElement('span');
       author.className = 'ba-tf-author';
-      author.textContent = video.author;
+      const relTime = video.pubdate ? formatRelativePubdate(video.pubdate) : '';
+      author.textContent =
+        video.isSubscribedUp && relTime ? `${video.author} · ${relTime}` : video.author;
 
       const play = document.createElement('span');
       play.className = 'ba-tf-play';
@@ -311,11 +331,13 @@ export function createTimeFeedContentModule() {
 
     const videos = response.videos || [];
     const liveCount = videos.filter((v) => v?.isLive).length;
+    const upCount = videos.filter((v) => v?.isSubscribedUp).length;
     renderBanner(root, matchedRule, {
       isNative: false,
       loading: false,
       count: videos.length,
       liveCount,
+      upCount,
     });
     renderVideoGrid(root, videos);
   }

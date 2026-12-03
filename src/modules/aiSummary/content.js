@@ -14,8 +14,10 @@ export function createAiSummaryContentModule() {
   let mounted = false;
   let currentVideoKey = null;
   let playNotifiedForKey = null;
+  let fabBtnEl = null;
   let fabStatusEl = null;
   let fabDotEl = null;
+  let isPanelOpen = false;
   let lastFabState = { state: 'ready', text: 'AI 总结' };
   let playListener = null;
   let messageListener = null;
@@ -28,9 +30,19 @@ export function createAiSummaryContentModule() {
     fabDotEl.className = `dot ${lastFabState.state}`;
   }
 
+  function updateFabPanelOpen(open) {
+    isPanelOpen = Boolean(open);
+    if (!fabBtnEl) return;
+    fabBtnEl.classList.toggle('is-open', isPanelOpen);
+    fabBtnEl.title = isPanelOpen
+      ? '再次点击收起 AI 总结侧边栏'
+      : '打开 BiliAssistant AI 总结侧边栏';
+  }
+
   function removeFloatingButton() {
     const existing = document.getElementById(FAB_HOST_ID);
     if (existing) existing.remove();
+    fabBtnEl = null;
     fabDotEl = null;
     fabStatusEl = null;
   }
@@ -63,10 +75,13 @@ export function createAiSummaryContentModule() {
           transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
           user-select: none;
         }
-        .fab:hover {
-          transform: translateY(-2px);
+        .fab:hover,
+        .fab.is-open {
           border-color: #FB7299;
           box-shadow: 0 8px 24px rgba(251, 114, 153, 0.28);
+        }
+        .fab:hover {
+          transform: translateY(-2px);
         }
         .dot {
           width: 8px;
@@ -95,9 +110,10 @@ export function createAiSummaryContentModule() {
 
     fabDotEl = shadow.getElementById('fab-dot');
     fabStatusEl = shadow.getElementById('fab-text');
-    const btn = shadow.getElementById('fab-btn');
-    btn.addEventListener('click', () => {
-      chrome.runtime.sendMessage({ type: MSG.CORE.OPEN_SIDE_PANEL }).catch(() => {});
+    fabBtnEl = shadow.getElementById('fab-btn');
+    updateFabPanelOpen(isPanelOpen);
+    fabBtnEl.addEventListener('click', () => {
+      chrome.runtime.sendMessage({ type: MSG.CORE.TOGGLE_SIDE_PANEL }).catch(() => {});
     });
 
     document.body.appendChild(host);
@@ -205,6 +221,11 @@ export function createAiSummaryContentModule() {
 
         if (msg.type === MSG.AI_SUMMARY.FAB_STATUS) {
           updateFabState(payload.state || 'ready', payload.text || 'AI 总结');
+          return false;
+        }
+
+        if (msg.type === MSG.CORE.SIDEPANEL_STATE) {
+          updateFabPanelOpen(payload.open);
           return false;
         }
 

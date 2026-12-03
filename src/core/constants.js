@@ -9,6 +9,7 @@ export const APP_VERSION = '1.0.0';
 export const CORE_STORAGE_KEY = 'biliAssistant.core';
 export const MODULE_STORAGE_PREFIX = 'biliAssistant.module.';
 export const MODULE_CACHE_PREFIX = 'biliAssistant.cache.';
+export const SIDEPANEL_PORT_NAME = 'biliAssistant.sidepanel';
 
 export function getModuleStorageKey(moduleId) {
   return `${MODULE_STORAGE_PREFIX}${moduleId}`;
@@ -30,6 +31,8 @@ export const DEFAULT_CORE_SETTINGS = {
 export const MSG = {
   CORE: {
     OPEN_SIDE_PANEL: 'core:openSidePanel',
+    TOGGLE_SIDE_PANEL: 'core:toggleSidePanel',
+    SIDEPANEL_STATE: 'core:sidePanelState',
     OPEN_OPTIONS: 'core:openOptions',
     SYNC_ACTION_BEHAVIOR: 'core:syncActionBehavior',
   },

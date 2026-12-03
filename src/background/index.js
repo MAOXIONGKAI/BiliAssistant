@@ -1,5 +1,6 @@
 import { MSG } from '../core/constants.js';
-import { createMessageRouter } from '../core/messageBus.js';
+import { createMessageRouter, notifyTab } from '../core/messageBus.js';
+import { createSidePanelController } from '../core/sidePanelController.js';
 import {
   getCoreSettings,
   getModuleSettings,
@@ -57,19 +58,39 @@ async function openOptionsPageWithSection(section = '') {
 
 const router = createMessageRouter();
 
+async function broadcastSidePanelStateToWindow(windowId, isOpen) {
+  if (!windowId || !chrome.tabs?.query) return;
+  try {
+    const tabs = await chrome.tabs.query({ windowId });
+    for (const tab of tabs) {
+      if (tab.id) {
+        notifyTab(tab.id, MSG.CORE.SIDEPANEL_STATE, { open: isOpen });
+      }
+    }
+  } catch {
+    // Ignore tab query errors
+  }
+}
+
+const sidePanelController = createSidePanelController({
+  onWindowStateChange: broadcastSidePanelStateToWindow,
+});
+
+if (chrome.runtime?.onConnect) {
+  chrome.runtime.onConnect.addListener((port) => {
+    sidePanelController.handlePortConnect(port);
+  });
+}
+
 // Register Core Handlers
 // Note: `chrome.sidePanel.open` MUST be called synchronously before any `await`
 // to preserve Chrome's transient user gesture from content script / popup clicks.
 router.register(MSG.CORE.OPEN_SIDE_PANEL, (payload, sender) => {
-  const tabId = payload?.tabId || sender.tab?.id;
-  if (tabId) {
-    return chrome.sidePanel.open({ tabId }).then(() => ({ ok: true }));
-  }
-  const windowId = payload?.windowId || sender.tab?.windowId;
-  if (windowId) {
-    return chrome.sidePanel.open({ windowId }).then(() => ({ ok: true }));
-  }
-  return { ok: false, error: '无法确定当前标签页，请点击浏览器工具栏插件图标打开侧边栏' };
+  return sidePanelController.openSync(payload, sender);
+});
+
+router.register(MSG.CORE.TOGGLE_SIDE_PANEL, (payload, sender) => {
+  return sidePanelController.toggleSync(payload, sender);
 });
 
 router.register(MSG.CORE.OPEN_OPTIONS, async (payload) => {

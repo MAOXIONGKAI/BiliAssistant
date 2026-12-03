@@ -1,13 +1,20 @@
 import { getModuleSettings, saveModuleSettings } from '../../../core/storage.js';
 import {
+  fetchMyFollowedUpUsers,
+  searchUpUsersOnBili,
+} from '../../../modules/timeFeed/feedService.js';
+import {
   COMMON_REGIONS,
   DEFAULT_FALLBACK_RULE,
   DEFAULT_RULES,
   DEFAULT_TIME_FEED_SETTINGS,
   FALLBACK_RULE_ID,
   getRuleDisplayLabel,
+  getRuleTimeRanges,
   hasRuleContentSource,
   normalizeTimeFeedSettings,
+  normalizeUpUsers,
+  parseMinutes,
 } from '../../../modules/timeFeed/timeMatcher.js';
 
 function splitCommaList(str) {
@@ -45,6 +52,370 @@ function readCheckedRegions(mountEl) {
   );
 }
 
+/**
+ * Dynamic multi-time-range editor component allowing 1..N time ranges on a single rule.
+ */
+function createTimeRangesEditor(mountEl) {
+  let ranges = [{ startTime: '12:00', endTime: '13:30' }];
+
+  const listEl = document.createElement('div');
+  listEl.className = 'time-ranges-list';
+
+  const addBtn = document.createElement('button');
+  addBtn.type = 'button';
+  addBtn.className = 'btn btn-ghost';
+  addBtn.style.alignSelf = 'flex-start';
+  addBtn.textContent = '+ 添加一段匹配时间（如晚饭时段）';
+
+  function syncFromDom() {
+    const rows = Array.from(listEl.querySelectorAll('.time-range-row'));
+    ranges = rows.map((row) => ({
+      startTime: row.querySelector('.tr-start').value,
+      endTime: row.querySelector('.tr-end').value,
+    }));
+  }
+
+  function render() {
+    listEl.replaceChildren();
+    ranges.forEach((r, idx) => {
+      const row = document.createElement('div');
+      row.className = 'time-range-row';
+
+      const startInput = document.createElement('input');
+      startInput.type = 'time';
+      startInput.className = 'tr-start';
+      startInput.required = true;
+      startInput.value = r.startTime || '12:00';
+      startInput.addEventListener('change', syncFromDom);
+
+      const sep = document.createElement('span');
+      sep.className = 'time-range-sep';
+      sep.textContent = '至';
+
+      const endInput = document.createElement('input');
+      endInput.type = 'time';
+      endInput.className = 'tr-end';
+      endInput.required = true;
+      endInput.value = r.endTime || '13:30';
+      endInput.addEventListener('change', syncFromDom);
+
+      const removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.className = 'btn btn-ghost time-range-remove';
+      removeBtn.textContent = '✕';
+      removeBtn.title = '移除该时间段';
+      removeBtn.disabled = ranges.length <= 1;
+      removeBtn.addEventListener('click', () => {
+        syncFromDom();
+        if (ranges.length <= 1) return;
+        ranges.splice(idx, 1);
+        render();
+      });
+
+      row.appendChild(startInput);
+      row.appendChild(sep);
+      row.appendChild(endInput);
+      row.appendChild(removeBtn);
+      listEl.appendChild(row);
+    });
+  }
+
+  addBtn.addEventListener('click', () => {
+    syncFromDom();
+    const defaultNext =
+      ranges.length === 1
+        ? { startTime: '17:30', endTime: '19:30' }
+        : { startTime: '21:00', endTime: '22:00' };
+    ranges.push(defaultNext);
+    render();
+  });
+
+  mountEl.replaceChildren(listEl, addBtn);
+  render();
+
+  return {
+    setRanges(nextRanges) {
+      const normalized = getRuleTimeRanges({ timeRanges: nextRanges });
+      ranges = normalized.length > 0 ? normalized : [{ startTime: '12:00', endTime: '13:30' }];
+      render();
+    },
+    getRanges() {
+      syncFromDom();
+      return ranges.filter(
+        (r) => parseMinutes(r.startTime) !== null && parseMinutes(r.endTime) !== null
+      );
+    },
+  };
+}
+
+/**
+ * Interactive UP Creator selector supporting:
+ * 1. One-click import from logged-in user's Bilibili Followings list
+ * 2. Live search across Bilibili UP creators by nickname
+ * 3. Direct UID or space.bilibili.com URL resolution
+ */
+function createUpUserPicker(mountEl, { showToast }) {
+  let selectedUps = [];
+  let candidateResults = [];
+  let resultSourceLabel = '';
+  let followingPage = 1;
+  let canLoadMoreFollowings = false;
+
+  const wrap = document.createElement('div');
+  wrap.className = 'up-picker';
+
+  const selectedListEl = document.createElement('div');
+  selectedListEl.className = 'up-selected-list';
+
+  const searchBar = document.createElement('div');
+  searchBar.className = 'up-search-bar';
+
+  const searchInput = document.createElement('input');
+  searchInput.type = 'text';
+  searchInput.placeholder = '输入 UP 主昵称、UID 或空间链接...';
+
+  const btnSearch = document.createElement('button');
+  btnSearch.type = 'button';
+  btnSearch.className = 'btn btn-ghost';
+  btnSearch.textContent = '🔍 搜索 / 添加';
+
+  const btnFollowings = document.createElement('button');
+  btnFollowings.type = 'button';
+  btnFollowings.className = 'btn btn-ghost';
+  btnFollowings.textContent = '⭐ 从我的关注选择';
+
+  searchBar.append(searchInput, btnSearch, btnFollowings);
+
+  const resultsBox = document.createElement('div');
+  resultsBox.className = 'up-results-box';
+  resultsBox.hidden = true;
+
+  wrap.append(selectedListEl, searchBar, resultsBox);
+  mountEl.replaceChildren(wrap);
+
+  function isSelected(mid) {
+    return selectedUps.some((u) => String(u.mid) === String(mid));
+  }
+
+  function addUp(up) {
+    if (!up?.mid || isSelected(up.mid)) return;
+    selectedUps.push({
+      mid: String(up.mid),
+      name: up.name || `UID:${up.mid}`,
+      face: up.face || '',
+    });
+    renderSelected();
+    renderResults();
+  }
+
+  function removeUp(mid) {
+    selectedUps = selectedUps.filter((u) => String(u.mid) !== String(mid));
+    renderSelected();
+    renderResults();
+  }
+
+  function renderSelected() {
+    selectedListEl.replaceChildren();
+    if (selectedUps.length === 0) {
+      const tip = document.createElement('span');
+      tip.className = 'up-empty-tip';
+      tip.textContent = '暂未指定 UP 主（添加后将在该时段优先置顶其最新投稿视频）';
+      selectedListEl.appendChild(tip);
+      return;
+    }
+
+    for (const u of selectedUps) {
+      const chip = document.createElement('span');
+      chip.className = 'up-chip';
+
+      if (u.face) {
+        const img = document.createElement('img');
+        img.className = 'up-chip-avatar';
+        img.src = u.face;
+        img.alt = '';
+        img.referrerPolicy = 'no-referrer';
+        chip.appendChild(img);
+      }
+
+      const nameSpan = document.createElement('span');
+      nameSpan.textContent = u.name;
+      chip.appendChild(nameSpan);
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'up-chip-remove';
+      delBtn.textContent = '✕';
+      delBtn.title = `移除 ${u.name}`;
+      delBtn.addEventListener('click', () => removeUp(u.mid));
+      chip.appendChild(delBtn);
+
+      selectedListEl.appendChild(chip);
+    }
+  }
+
+  function renderResults() {
+    resultsBox.replaceChildren();
+    if (candidateResults.length === 0) {
+      resultsBox.hidden = true;
+      return;
+    }
+
+    resultsBox.hidden = false;
+
+    const head = document.createElement('div');
+    head.className = 'up-results-header';
+    const headLeft = document.createElement('span');
+    headLeft.textContent = resultSourceLabel;
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'up-chip-remove';
+    closeBtn.textContent = '收起 ✕';
+    closeBtn.addEventListener('click', () => {
+      candidateResults = [];
+      resultsBox.hidden = true;
+    });
+    head.append(headLeft, closeBtn);
+    resultsBox.appendChild(head);
+
+    for (const item of candidateResults) {
+      const row = document.createElement('div');
+      row.className = 'up-result-item';
+
+      const left = document.createElement('div');
+      left.className = 'up-result-left';
+
+      if (item.face) {
+        const avatar = document.createElement('img');
+        avatar.className = 'up-result-avatar';
+        avatar.src = item.face;
+        avatar.alt = '';
+        avatar.referrerPolicy = 'no-referrer';
+        left.appendChild(avatar);
+      }
+
+      const meta = document.createElement('div');
+      meta.className = 'up-result-meta';
+
+      const nameEl = document.createElement('div');
+      nameEl.className = 'up-result-name';
+      nameEl.textContent = item.name;
+
+      const subEl = document.createElement('div');
+      subEl.className = 'up-result-sub';
+      subEl.textContent = item.sign ? `UID:${item.mid} · ${item.sign}` : `UID:${item.mid}`;
+
+      meta.append(nameEl, subEl);
+      left.appendChild(meta);
+
+      const added = isSelected(item.mid);
+      const actionBtn = document.createElement('button');
+      actionBtn.type = 'button';
+      actionBtn.className = added ? 'btn btn-ghost up-add-btn' : 'btn btn-primary up-add-btn';
+      actionBtn.textContent = added ? '✓ 已添加' : '+ 添加';
+      actionBtn.disabled = added;
+      actionBtn.addEventListener('click', () => addUp(item));
+
+      row.append(left, actionBtn);
+      resultsBox.appendChild(row);
+    }
+
+    if (canLoadMoreFollowings) {
+      const moreBtn = document.createElement('button');
+      moreBtn.type = 'button';
+      moreBtn.className = 'btn btn-ghost';
+      moreBtn.style.marginTop = '0.25rem';
+      moreBtn.textContent = '加载更多关注 UP 主...';
+      moreBtn.addEventListener('click', () => handleLoadFollowings(followingPage + 1, true));
+      resultsBox.appendChild(moreBtn);
+    }
+  }
+
+  async function handleSearch() {
+    const q = searchInput.value.trim();
+    if (!q) {
+      searchInput.focus();
+      showToast('请输入要搜索的 UP 主昵称、UID 或空间链接');
+      return;
+    }
+
+    btnSearch.disabled = true;
+    const origText = btnSearch.textContent;
+    btnSearch.textContent = '搜索中...';
+    canLoadMoreFollowings = false;
+
+    try {
+      const list = await searchUpUsersOnBili(q);
+      if (list.length === 0) {
+        showToast('未搜索到匹配的 UP 主');
+      } else if (list.length === 1 && /^\d+$/.test(q)) {
+        // Direct UID match: add right away for speed!
+        addUp(list[0]);
+        searchInput.value = '';
+        showToast(`已添加 UP 主「${list[0].name}」`);
+        return;
+      }
+      candidateResults = list;
+      resultSourceLabel = `搜索结果（${list.length} 位 UP 主）`;
+      renderResults();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '搜索 UP 主失败');
+    } finally {
+      btnSearch.disabled = false;
+      btnSearch.textContent = origText;
+    }
+  }
+
+  async function handleLoadFollowings(page = 1, append = false) {
+    btnFollowings.disabled = true;
+    const origText = btnFollowings.textContent;
+    btnFollowings.textContent = '读取中...';
+
+    try {
+      const keyword = searchInput.value.trim();
+      const list = await fetchMyFollowedUpUsers({ page, pageSize: 40, keyword });
+      followingPage = page;
+      canLoadMoreFollowings = list.length >= 40;
+      candidateResults = append ? [...candidateResults, ...list] : list;
+      resultSourceLabel = keyword
+        ? `我的关注筛选「${keyword}」（${candidateResults.length} 位）`
+        : `我的关注列表（已加载 ${candidateResults.length} 位）`;
+      if (candidateResults.length === 0) {
+        showToast(keyword ? '关注列表中未找到匹配 UP 主' : '你的关注列表暂为空');
+      }
+      renderResults();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '读取关注列表失败');
+    } finally {
+      btnFollowings.disabled = false;
+      btnFollowings.textContent = origText;
+    }
+  }
+
+  btnSearch.addEventListener('click', handleSearch);
+  btnFollowings.addEventListener('click', () => handleLoadFollowings(1, false));
+  searchInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      handleSearch();
+    }
+  });
+
+  renderSelected();
+
+  return {
+    setUpUsers(users) {
+      selectedUps = normalizeUpUsers(users);
+      candidateResults = [];
+      resultsBox.hidden = true;
+      searchInput.value = '';
+      renderSelected();
+    },
+    getUpUsers() {
+      return [...selectedUps];
+    },
+  };
+}
+
 export const timeFeedPanel = {
   id: 'timeFeed',
   title: '分时段首页规则',
@@ -60,7 +431,7 @@ export const timeFeedPanel = {
     header.innerHTML = `
       <div>
         <h1>🕒 分时段自定义首页规则</h1>
-        <p class="page-desc">配置各时间段的主题视频规则，以及当所有时段均未覆盖时的默认兜底推送标签。</p>
+        <p class="page-desc">支持为同一组标签配置多段生效时间（如午饭+晚饭），并可按时段绑定想追更的关注 UP 主。</p>
       </div>
       <div class="header-actions">
         <button id="tf-reset-btn" class="btn btn-ghost" type="button">恢复默认预设</button>
@@ -81,8 +452,8 @@ export const timeFeedPanel = {
             <span class="fallback-title">🏷️ 默认时段推送（未覆盖时间兜底标签）</span>
             <span id="fb-status-pill" class="status-pill"></span>
           </div>
-          <p class="page-desc" style="margin-top: 6px;">
-            当当前时间不在下方任何已启用时段（如早饭、午饭、晚饭）的覆盖范围内时，自动推送此默认标签下的视频；关闭时其余时段显示 B 站原生首页。
+          <p class="page-desc" style="margin-top: 0.35rem;">
+            当当前时间不在下方任何已启用时段范围内时，自动推送此处的默认标签或指定 UP 主最新视频；关闭时其余时段显示 B 站原生首页。
           </p>
         </div>
         <label class="switch" title="启用/关闭默认兜底时段推送">
@@ -93,7 +464,7 @@ export const timeFeedPanel = {
 
       <form id="fb-form" class="form-stack">
         <div class="field">
-          <label for="fb-keywords">默认推送标签 / 关键词 *</label>
+          <label for="fb-keywords">默认推送标签 / 关键词</label>
           <input
             id="fb-keywords"
             type="text"
@@ -118,8 +489,12 @@ export const timeFeedPanel = {
         </div>
 
         <details id="fb-advanced" class="advanced-details">
-          <summary>高级选项：补充 B 站分区与屏蔽词（可选）</summary>
+          <summary>高级选项：指定关注 UP 主、补充 B 站分区与屏蔽词（可选）</summary>
           <div class="form-stack">
+            <div class="field">
+              <label>默认时段想看的 UP 主（优先置顶其最新视频）</label>
+              <div id="fb-up-picker"></div>
+            </div>
             <div class="field">
               <label>B 站分区补充（可多选）</label>
               <div id="fb-region-checkboxes" class="checkbox-grid"></div>
@@ -146,6 +521,9 @@ export const timeFeedPanel = {
     const fbNameInput = fallbackCard.querySelector('#fb-name');
     const fbEmojiInput = fallbackCard.querySelector('#fb-emoji');
     const fbAdvanced = fallbackCard.querySelector('#fb-advanced');
+    const fbUpPicker = createUpUserPicker(fallbackCard.querySelector('#fb-up-picker'), {
+      showToast,
+    });
     const fbRegionsContainer = fallbackCard.querySelector('#fb-region-checkboxes');
     const fbExcludesInput = fallbackCard.querySelector('#fb-excludes');
     const fbSaveBtn = fallbackCard.querySelector('#fb-save-btn');
@@ -165,9 +543,14 @@ export const timeFeedPanel = {
       fbNameInput.value = fb.name || '自习与充电';
       fbEmojiInput.value = fb.emoji || '📚';
       fbExcludesInput.value = (fb.excludeKeywords || []).join(', ');
+      fbUpPicker.setUpUsers(fb.upUsers || []);
       renderRegionCheckboxList(fbRegionsContainer, fb.regionIds || []);
 
-      if ((fb.regionIds && fb.regionIds.length > 0) || (fb.excludeKeywords && fb.excludeKeywords.length > 0)) {
+      if (
+        (fb.upUsers && fb.upUsers.length > 0) ||
+        (fb.regionIds && fb.regionIds.length > 0) ||
+        (fb.excludeKeywords && fb.excludeKeywords.length > 0)
+      ) {
         fbAdvanced.open = true;
       }
 
@@ -182,6 +565,7 @@ export const timeFeedPanel = {
         name: fbNameInput.value.trim() || '自习与充电',
         emoji: fbEmojiInput.value.trim() || '📚',
         keywords: splitCommaList(fbKeywordsInput.value),
+        upUsers: fbUpPicker.getUpUsers(),
         includeLive: fbIncludeLiveInput.checked,
         regionIds: readCheckedRegions(fbRegionsContainer),
         excludeKeywords: splitCommaList(fbExcludesInput.value),
@@ -195,7 +579,7 @@ export const timeFeedPanel = {
     subhead.className = 'section-subhead';
     subhead.innerHTML = `
       <h2>⏰ 自定义分时段规则（优先匹配）</h2>
-      <span>按列表顺序匹配当前时间；均未命中时才会回退至上方的「默认时段」</span>
+      <span>每条规则可绑定多个时间段与多位关注 UP 主；均未命中时回退至上方的「默认时段」</span>
     `;
     container.appendChild(subhead);
 
@@ -219,7 +603,7 @@ export const timeFeedPanel = {
           <div class="two-col">
             <div class="field">
               <label for="tf-rule-name">规则名称 *</label>
-              <input id="tf-rule-name" type="text" placeholder="例如：午饭下饭" required />
+              <input id="tf-rule-name" type="text" placeholder="例如：饭点下饭 / 晚间追更" required />
             </div>
             <div class="field">
               <label for="tf-rule-emoji">图标 Emoji</label>
@@ -227,20 +611,19 @@ export const timeFeedPanel = {
             </div>
           </div>
 
-          <div class="two-col">
-            <div class="field">
-              <label for="tf-rule-start">开始时间 *</label>
-              <input id="tf-rule-start" type="time" required />
-            </div>
-            <div class="field">
-              <label for="tf-rule-end">结束时间 *（支持跨午夜）</label>
-              <input id="tf-rule-end" type="time" required />
-            </div>
+          <div class="field">
+            <label>生效时间段 *（可添加多段避免重复设置，支持跨午夜）</label>
+            <div id="tf-time-ranges-mount"></div>
           </div>
 
           <div class="field">
-            <label for="tf-rule-keywords">搜索关键词（用逗号分隔）</label>
-            <input id="tf-rule-keywords" type="text" placeholder="例如：下饭视频, 美食探店, 搞笑日常" />
+            <label>想看的关注 UP 主（优先置顶展示其最新投稿视频）</label>
+            <div id="tf-rule-up-picker"></div>
+          </div>
+
+          <div class="field">
+            <label for="tf-rule-keywords">搜索关键词（可选，用逗号分隔）</label>
+            <input id="tf-rule-keywords" type="text" placeholder="例如：下饭视频, 美食探店（若仅看上方指定 UP 主可留空）" />
           </div>
 
           <label class="check-row">
@@ -249,7 +632,7 @@ export const timeFeedPanel = {
           </label>
 
           <div class="field">
-            <label>B 站分区补充（可多选）</label>
+            <label>B 站分区补充（可选，可多选）</label>
             <div id="tf-region-checkboxes" class="checkbox-grid"></div>
           </div>
 
@@ -272,8 +655,12 @@ export const timeFeedPanel = {
     const ruleIdInput = modal.querySelector('#tf-rule-id');
     const ruleNameInput = modal.querySelector('#tf-rule-name');
     const ruleEmojiInput = modal.querySelector('#tf-rule-emoji');
-    const ruleStartInput = modal.querySelector('#tf-rule-start');
-    const ruleEndInput = modal.querySelector('#tf-rule-end');
+    const timeRangesEditor = createTimeRangesEditor(
+      modal.querySelector('#tf-time-ranges-mount')
+    );
+    const ruleUpPicker = createUpUserPicker(modal.querySelector('#tf-rule-up-picker'), {
+      showToast,
+    });
     const ruleKeywordsInput = modal.querySelector('#tf-rule-keywords');
     const ruleIncludeLiveInput = modal.querySelector('#tf-rule-include-live');
     const ruleExcludesInput = modal.querySelector('#tf-rule-excludes');
@@ -285,8 +672,8 @@ export const timeFeedPanel = {
         ruleIdInput.value = rule.id;
         ruleNameInput.value = rule.name || '';
         ruleEmojiInput.value = rule.emoji || '';
-        ruleStartInput.value = rule.startTime || '12:00';
-        ruleEndInput.value = rule.endTime || '13:00';
+        timeRangesEditor.setRanges(getRuleTimeRanges(rule));
+        ruleUpPicker.setUpUsers(rule.upUsers || []);
         ruleKeywordsInput.value = (rule.keywords || []).join(', ');
         ruleIncludeLiveInput.checked = Boolean(rule.includeLive);
         ruleExcludesInput.value = (rule.excludeKeywords || []).join(', ');
@@ -296,8 +683,8 @@ export const timeFeedPanel = {
         ruleIdInput.value = '';
         ruleNameInput.value = '';
         ruleEmojiInput.value = '📺';
-        ruleStartInput.value = '12:00';
-        ruleEndInput.value = '13:30';
+        timeRangesEditor.setRanges([{ startTime: '12:00', endTime: '13:30' }]);
+        ruleUpPicker.setUpUsers([]);
         ruleKeywordsInput.value = '';
         ruleIncludeLiveInput.checked = false;
         ruleExcludesInput.value = '';
@@ -348,17 +735,26 @@ export const timeFeedPanel = {
         const nameEl = document.createElement('span');
         nameEl.className = 'rule-name';
         nameEl.textContent = getRuleDisplayLabel(rule);
-
-        const timeEl = document.createElement('span');
-        timeEl.className = 'time-pill';
-        timeEl.textContent = `${rule.startTime} - ${rule.endTime}`;
-
         titleRow.appendChild(nameEl);
-        titleRow.appendChild(timeEl);
+
+        for (const r of getRuleTimeRanges(rule)) {
+          const timeEl = document.createElement('span');
+          timeEl.className = 'time-pill';
+          timeEl.textContent = `${r.startTime} - ${r.endTime}`;
+          titleRow.appendChild(timeEl);
+        }
+
         main.appendChild(titleRow);
 
         const tags = document.createElement('div');
         tags.className = 'rule-tags';
+
+        for (const u of rule.upUsers || []) {
+          const upTag = document.createElement('span');
+          upTag.className = 'tag tag--up';
+          upTag.textContent = `👤 ${u.name}`;
+          tags.appendChild(upTag);
+        }
 
         if (rule.includeLive) {
           const liveTag = document.createElement('span');
@@ -444,7 +840,7 @@ export const timeFeedPanel = {
       if (draft.enabled && !hasRuleContentSource(draft)) {
         fbEnabledToggle.checked = false;
         fbKeywordsInput.focus();
-        showToast('请先填写默认推送标签或展开选择 B 站分区后再启用');
+        showToast('请先填写默认推送标签、添加 UP 主或勾选分区后再启用');
         return;
       }
       settings.fallbackRule = draft;
@@ -456,15 +852,14 @@ export const timeFeedPanel = {
 
     fbForm.addEventListener('submit', async (e) => {
       e.preventDefault();
-      // Saving via the button auto-enables if currently off, provided content source exists
       const draft = collectFallbackFormDraft(true);
       if (!hasRuleContentSource(draft)) {
         fbKeywordsInput.focus();
-        showToast('请至少填写一个默认推送标签，或在高级选项中勾选分区');
+        showToast('请至少填写一个默认标签、添加一位 UP 主或勾选分区');
         return;
       }
       settings.fallbackRule = draft;
-      await persist(`默认时段已保存并生效（标签：${draft.keywords.join('、') || '分区推荐'}）`);
+      await persist('默认时段设置已保存并生效');
     });
 
     // Time-Slot Rules Events
@@ -482,6 +877,12 @@ export const timeFeedPanel = {
 
     ruleForm.addEventListener('submit', async (e) => {
       e.preventDefault();
+      const validRanges = timeRangesEditor.getRanges();
+      if (validRanges.length === 0) {
+        showToast('请至少填写一段有效的时间范围');
+        return;
+      }
+
       const id = ruleIdInput.value || `rule_${Date.now()}`;
       const selectedRegions = readCheckedRegions(regionCheckboxes);
 
@@ -490,13 +891,20 @@ export const timeFeedPanel = {
         name: ruleNameInput.value.trim(),
         emoji: ruleEmojiInput.value.trim() || '📺',
         enabled: true,
-        startTime: ruleStartInput.value,
-        endTime: ruleEndInput.value,
+        timeRanges: validRanges,
+        startTime: validRanges[0].startTime,
+        endTime: validRanges[0].endTime,
+        upUsers: ruleUpPicker.getUpUsers(),
         keywords: splitCommaList(ruleKeywordsInput.value),
         includeLive: ruleIncludeLiveInput.checked,
         regionIds: selectedRegions,
         excludeKeywords: splitCommaList(ruleExcludesInput.value),
       };
+
+      if (!hasRuleContentSource(newRule)) {
+        showToast('请至少添加一位 UP 主、一个搜索关键词或勾选一个分区');
+        return;
+      }
 
       const existingIndex = settings.rules.findIndex((r) => r.id === id);
       if (existingIndex >= 0) {

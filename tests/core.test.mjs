@@ -16,6 +16,8 @@ import {
   renderMarkdown,
 } from '../src/core/markdown.js';
 import { createMessageRouter } from '../src/core/messageBus.js';
+import { SIDEPANEL_PORT_NAME } from '../src/core/constants.js';
+import { createSidePanelController } from '../src/core/sidePanelController.js';
 import {
   __resetMemoryStoreForTests,
   exportAllConfig,
@@ -149,4 +151,69 @@ test('messageBus: invokes handlers synchronously on current tick and catches asy
   assert.deepEqual(errRes, { ok: false, error: '模拟异常' });
 
   assert.equal(router.handleIncoming({ type: 'unknown:msg' }, {}, () => {}), false);
+});
+
+test('sidePanelController: toggles open/close synchronously per window and resets on native X close', async () => {
+  const openCalls = [];
+  const stateEvents = [];
+  const ctrl = createSidePanelController({
+    sidePanelApi: {
+      open(opts) {
+        openCalls.push(opts);
+        return Promise.resolve();
+      },
+    },
+    onWindowStateChange(windowId, open) {
+      stateEvents.push({ windowId, open });
+    },
+  });
+
+  function makeFakePort(name = SIDEPANEL_PORT_NAME) {
+    const msgListeners = [];
+    const discListeners = [];
+    const posted = [];
+    return {
+      name,
+      posted,
+      onMessage: { addListener: (fn) => msgListeners.push(fn) },
+      onDisconnect: { addListener: (fn) => discListeners.push(fn) },
+      postMessage: (m) => posted.push(m),
+      emitMessage: (m) => msgListeners.forEach((fn) => fn(m)),
+      emitDisconnect: () => discListeners.forEach((fn) => fn()),
+    };
+  }
+
+  // 1. Initially closed in Window 1 -> toggleSync opens synchronously on the same tick
+  const senderWin1 = { tab: { id: 101, windowId: 1 } };
+  const openPromise = ctrl.toggleSync({}, senderWin1);
+  assert.equal(openCalls.length, 1); // Called synchronously before awaiting!
+  assert.deepEqual(openCalls[0], { tabId: 101 });
+  assert.deepEqual(await openPromise, { ok: true, action: 'opened' });
+
+  // 2. SidePanel connects and registers Window 1
+  const portWin1 = makeFakePort();
+  ctrl.handlePortConnect(portWin1);
+  portWin1.emitMessage({ type: 'REGISTER_WINDOW', windowId: 1 });
+  assert.equal(ctrl.isOpenInWindow(1), true);
+  assert.equal(ctrl.isOpenInWindow(2), false);
+
+  // 3. Window 2 is still closed -> clicking FAB in Window 2 opens Window 2 without closing Window 1
+  await ctrl.toggleSync({}, { tab: { id: 202, windowId: 2 } });
+  assert.equal(openCalls.length, 2);
+  assert.equal(ctrl.isOpenInWindow(1), true);
+
+  // 4. Clicking FAB again in Window 1 sends CLOSE_SIDE_PANEL and marks Window 1 closed
+  const closeRes = ctrl.toggleSync({}, senderWin1);
+  assert.deepEqual(closeRes, { ok: true, action: 'closed' });
+  assert.deepEqual(portWin1.posted, [{ type: 'CLOSE_SIDE_PANEL' }]);
+  assert.equal(ctrl.isOpenInWindow(1), false);
+
+  // 5. If opened again and user clicks Chrome's native X button (port disconnects), state resets automatically
+  const portWin1Reopen = makeFakePort();
+  ctrl.handlePortConnect(portWin1Reopen);
+  portWin1Reopen.emitMessage({ type: 'REGISTER_WINDOW', windowId: 1 });
+  assert.equal(ctrl.isOpenInWindow(1), true);
+  portWin1Reopen.emitDisconnect();
+  assert.equal(ctrl.isOpenInWindow(1), false);
+  assert.ok(stateEvents.some((e) => e.windowId === 1 && e.open === false));
 });

@@ -1,5 +1,5 @@
 import { formatDuration } from '../../core/biliApi.js';
-import { MSG } from '../../core/constants.js';
+import { MSG, SIDEPANEL_PORT_NAME } from '../../core/constants.js';
 import { escapeHtml, renderMarkdown } from '../../core/markdown.js';
 import {
   notifyRuntime,
@@ -24,6 +24,7 @@ import { MODULE_METAS } from '../../modules/registry.js';
 import {
   DEFAULT_TIME_FEED_SETTINGS,
   FALLBACK_RULE_ID,
+  formatRuleTimeRanges,
   getRuleDisplayLabel,
   hasRuleContentSource,
   matchActiveRule,
@@ -31,6 +32,8 @@ import {
 } from '../../modules/timeFeed/timeMatcher.js';
 
 let currentTabId = null;
+let currentWindowId = null;
+let isIntentionallyClosing = false;
 let activeTabName = 'aiSummary';
 let currentState = null;
 let coreSettings = null;
@@ -305,7 +308,7 @@ function renderTimeFeedSide() {
   for (const rule of timeFeedSettings.rules || []) {
     const opt = document.createElement('option');
     opt.value = rule.id;
-    opt.textContent = `强制：${getRuleDisplayLabel(rule)} (${rule.startTime}-${rule.endTime})`;
+    opt.textContent = `强制：${getRuleDisplayLabel(rule)} (${formatRuleTimeRanges(rule)})`;
     spTfOverride.appendChild(opt);
   }
   spTfOverride.value = timeFeedSettings.overrideRuleId || 'auto';
@@ -519,7 +522,44 @@ subscribeStorageChanges(async ({ coreChanged, changedModules }) => {
   }
 });
 
+function connectSidePanelLifecyclePort(windowId) {
+  if (isIntentionallyClosing || !Number.isFinite(windowId) || !chrome.runtime?.connect) {
+    return;
+  }
+  try {
+    const port = chrome.runtime.connect({ name: SIDEPANEL_PORT_NAME });
+    port.postMessage({ type: 'REGISTER_WINDOW', windowId });
+
+    port.onMessage.addListener((msg) => {
+      if (msg?.type === 'CLOSE_SIDE_PANEL') {
+        isIntentionallyClosing = true;
+        window.close();
+      }
+    });
+
+    // Reconnect if MV3 Service Worker idles out while SidePanel is still open
+    port.onDisconnect.addListener(() => {
+      if (!isIntentionallyClosing) {
+        setTimeout(() => connectSidePanelLifecyclePort(windowId), 250);
+      }
+    });
+  } catch {
+    // Ignore connection errors during extension reload
+  }
+}
+
 async function init() {
+  // Register SidePanel lifecycle port immediately so rapid FAB clicks can toggle right away
+  chrome.tabs
+    .query({ active: true, currentWindow: true })
+    .then((tabs) => {
+      if (tabs?.[0]?.windowId) {
+        currentWindowId = tabs[0].windowId;
+        connectSidePanelLifecyclePort(currentWindowId);
+      }
+    })
+    .catch(() => {});
+
   renderPresetButtons();
   await mountGlobalUiZoom({
     moduleMetas: MODULE_METAS,
